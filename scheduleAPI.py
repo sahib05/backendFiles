@@ -183,7 +183,8 @@ class scheduleManager:
             ["version", "INT"],
             ["created_at", "TIMESTAMP"],
             ["updated_at", "TIMESTAMP"],
-            ["team_member_id", "VARCHAR(12)"]
+            ["team_member_id", "VARCHAR(12)"],
+            ["request_status","TEXT"]
         ]
         tableColumnsSchema = ", ".join(
             [f"{i[0]} {i[1]}" for i in tableColumns])
@@ -192,13 +193,27 @@ class scheduleManager:
         self.connection.commit()
     
     def insertRequestShift(self, employeeId, shiftData):
-        insert_data = squareManager.createShift(employeeId, shiftData)
+        temp_data = squareManager.createShift(employeeId, shiftData)
+        toAdd = ("PENDING")
+        insert_data = (*temp_data,"PENDING")
         self.cursor.execute("""
-            INSERT INTO Requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO Requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, insert_data)
         self.connection.commit()
+        return insert_data
     
-    def getRequests(self) -> List[Dict[str, Any]]:
+    def getAllRequests(self):
+        self.cursor.execute("SELECT * FROM Requests")
+        shifts = self.cursor.fetchall()
+
+        columns = [i[0] for i in self.cursor.description]
+        return [dict(zip(columns, shift)) for shift in shifts]
+    
+    def updateRequestStatus(self, shiftId, newStatus):
+        self.cursor.execute("""Update Requests set request_status = ? where id = ?""", (newStatus, shiftId))
+        self.connection.commit()
+
+    def get_all_requests(self) -> List[Dict[str, Any]]:
         self.cursor.execute("SELECT * FROM Requests")
         shifts = self.cursor.fetchall()
 
@@ -488,6 +503,72 @@ class scheduleManager:
         elif result.is_error():
             print(result.errors)
 
+    def get_free_employees_for_shift_from_employeeId(self, employeeId: str, startTime, endTime) -> List[Dict[str, Any]]:
+
+        """
+        Get all employees who are free during the specified shift and order them by their availability.
+
+        Parameters:
+        - shift_id (str): The ID of the shift.
+
+        Returns:
+        - List[Dict[str, Any]]: A list of employee details who are free during the specified shift, ordered by availability.
+        """
+        # Get the details of the specified shift
+        # shift = self.getShift(shift_id)
+        # if not shift:
+        #     return []
+
+        # start_time = shift['start_at']
+        # end_time = shift['end_at']
+        # Get all employees who are free during the specified shift
+        query = """
+            SELECT employee_id, start_at, end_at
+            FROM shifts
+            WHERE start_at >= ? AND end_at <= ?
+        """
+        self.cursor.execute(
+            query, (startTime, endTime))
+        employees = self.cursor.fetchall()
+        print("--------------------------------------")
+        print("--------------------------------------")
+        print("--------------------------------------")
+        print("--------------------------------------")
+        print(employees)
+        employee_data = []
+        for i in employees:
+            employee_data.append({
+                'employee_id': i[0],
+                'start_at': i[1],
+                'end_at': i[2]
+            })
+        return employee_data
+        # Organize employee data
+        # employee_data = []
+        # for employee in employees:
+        #     employee_id = employee[0]
+        #     max_start_time = employee[1]
+        #     min_end_time = employee[2]
+        #     total_free_time = self.calculateTimeDifference(
+        #         max_start_time, min_end_time)
+        #     employee_data.append({
+        #         'employee_id': employee_id,
+        #         'total_free_time': total_free_time
+        #     })
+
+        # # Sort employees by total free time (in ascending order)
+        # employee_data.sort(key=lambda x: x['total_free_time'])
+
+        # # Retrieve detailed information for each employee
+        # detailed_employees = []
+        # for employee_info in employee_data:
+        #     employee_id = employee_info['employee_id']
+        #     employee_details = self.getShift(employee_id)
+        #     if employee_details:
+        #         detailed_employees.append(employee_details)
+
+        # return detailed_employees
+
     def closeConnection(self):
         self.connection.close()
 
@@ -507,22 +588,48 @@ def create_table():
     manager.createTable()
     return jsonify(message="Table created successfully"), 200
 
+@app.route('/create_requests_table', methods=['POST'])
+def create_requests_table():
+    manager.createRequestsTable()
+    return jsonify(message="Table created successfully"), 200
+
 
 @app.route('/insert_shift', methods=['POST'])
 def insert_shift():
     shift_data = request.get_json()
     employeeId = shift_data['employee_id']
     shifts = shift_data['shifts']
-
-    if not manager.check_shift_overlap(shift_data['employee_id'], shift_data['start_at'], shift_data['end_at']):
-        if manager.isTimeValid(shift_data['start_at'], shift_data['end_at']):
-            manager.insertShift(shift_data)
-            return jsonify(message="Shift inserted successfully"), 201
+    for shift in shifts:
+        if not manager.check_shift_overlap(shift_data['employee_id'], shift['start_at'], shift['end_at']):
+            if manager.isTimeValid(shift['start_at'], shift['end_at']):
+                manager.insertShift(employeeId,shift)
+                return jsonify(message="Shift inserted successfully"), 201
+            else:
+                return jsonify(message="Start Time cannot be after End Time"), 400
         else:
-            return jsonify(message="Start Time cannot be after End Time"), 400
-    else:
-        return jsonify(message="Shift Overlap"), 400
+            return jsonify(message="Shift Overlap"), 400
 
+@app.route('/insert_requests_shift',methods = ['POST'])
+def insert_requests_shift():
+    shift_data = request.get_json()
+    employee_id = shift_data['employee_id']
+    shifts = shift_data['shifts']
+    for shift in shifts:
+        inserted = manager.insertRequestShift(employee_id, shift)
+        return jsonify(message=inserted), 201
+    return jsonify (message = "Some Error"), 500
+
+@app.route('/update_requests_table/<shift_id>', methods = ['POST'])
+def update_requests_shift(shift_id):
+    shift_data = request.get_json()
+    new_status = shift_data['new_status']
+    manager.updateRequestStatus(shift_id, newStatus= new_status)
+    return jsonify(message = "Updated the request status"), 200
+
+@app.route('/get_all_requests', methods = ['GET'])
+def get_all_requests():
+    shifts = manager.get_all_requests()
+    return jsonify(shifts), 200
 
 @app.route('/get_shift/<shift_id>', methods=['GET'])
 def get_shift(shift_id):
@@ -629,6 +736,19 @@ def get_free_employees_for_shift_route(shift_id):
     employees = manager.get_free_employees_for_shift(shift_id)
     return jsonify(employees), 200
 
+@app.route('/get_free_employees_for_shift_by_employee/', methods=['POST'])
+def get_free_employees_for_shift_route_by_employee():
+    shift_data = request.get_json()
+    employeeId = shift_data.get('employee_id')
+    startTime = shift_data.get('start_at')
+    endTime = shift_data.get('end_at')
+    try: 
+        employees = manager.get_free_employees_for_shift_from_employeeId(employeeId,startTime, endTime)
+        return jsonify(employees), 200
+    except Exception as e: 
+        print(e)
+        return jsonify(error = e),500
+        
 
 @app.route('/check_email/<email_address>', methods=['GET'])
 def check_email_route(email_address):

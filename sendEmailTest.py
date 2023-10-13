@@ -1,55 +1,30 @@
-from __future__ import print_function
-
-import base64
-from email.message import EmailMessage
-
-import google.auth
-from googleapiclient.discovery import build
-from googleapiclient.errors import HttpError
-
-def gmail_create_draft():
-    """Create and insert a draft email.
-       Print the returned draft's message and id.
-       Returns: Draft object, including draft id and message meta data.
-
-      Load pre-authorized user credentials from the environment.
-      TODO(developer) - See https://developers.google.com/identity
-      for guides on implementing OAuth2 for the application.
-    """
-    creds, _ = google.auth.default()
-
-    try:
-        # create gmail api client
-        service = build('gmail', 'v1', credentials=creds)
-
-        message = EmailMessage()
-
-        message.set_content('This is automated draft mail')
-
-        message['To'] = 'gduser1@workspacesamples.dev'
-        message['From'] = 'gduser2@workspacesamples.dev'
-        message['Subject'] = 'Automated draft'
-
-        # encoded message
-        encoded_message = base64.urlsafe_b64encode(message.as_bytes()).decode()
-
-        create_message = {
-            'message': {
-                'raw': encoded_message
-            }
-        }
-        # pylint: disable=E1101
-        draft = service.users().drafts().create(userId="me",
-                                                body=create_message).execute()
-
-        print(F'Draft id: {draft["id"]}\nDraft message: {draft["message"]}')
-
-    except HttpError as error:
-        print(F'An error occurred: {error}')
-        draft = None
-
-    return draft
-
-
-if __name__ == '__main__':
-    gmail_create_draft()
+"""
+Run:
+"""
+from mailjet_rest import Client
+import os
+api_key = 'a03f221f6a3cc459939a44ddd17b7e99'
+api_secret ='0d199225a9c0ecb2688bcff5a4afbf48'
+mailjet = Client(auth=(api_key, api_secret), version='v3.1')
+data = {
+  'Messages': [
+				{
+						"From": {
+								"Email": "dr0ongta05@gmail.com",
+								"Name": "Me"
+						},
+						"To": [
+								{
+										"Email": "rodhruv@gatech.edu",
+										"Name": "You"
+								}
+						],
+						"Subject": "My first Mailjet Email!",
+						"TextPart": "Greetings from Mailjet!",
+						"HTMLPart": "<h3>Dear passenger 1, welcome to <a href=\"https://www.mailjet.com/\">Mailjet</a>!</h3><br />May the delivery force be with you!"
+				}
+		]
+}
+result = mailjet.send.create(data=data)
+print (result.status_code)
+print (result.json())
